@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { X, CheckCircle2, Clock, Calendar, MoreVertical, ExternalLink, FileCheck, ChevronRight, User } from 'lucide-react';
+import { X, CheckCircle2, Clock, Calendar, MoreVertical, ExternalLink, ChevronRight, User, Building2, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Job, Document, Column } from '../types';
+import { DEFAULT_COLUMNS, isClosedStatus, getActivePipelineColumns } from '../constants/columns';
 
 interface JobDetailsModalProps {
   job: Job | null;
@@ -15,7 +16,7 @@ interface JobDetailsModalProps {
   columns: Column[];
 }
 
-export default function JobDetailsModal({ job, onClose, onUpdateStatus, onArchive, onEdit, onDelete, onUpdateJob, documents = [], columns }: JobDetailsModalProps) {
+export default function JobDetailsModal({ job, onClose, onUpdateStatus, onArchive, onEdit, onDelete, onUpdateJob, columns }: JobDetailsModalProps) {
   const [activeTab, setActiveTab] = useState<'details' | 'links' | 'notes'>('details');
   const [isQuickEditing, setIsQuickEditing] = useState(false);
   const [quickEditValue, setQuickEditValue] = useState('');
@@ -52,7 +53,26 @@ export default function JobDetailsModal({ job, onClose, onUpdateStatus, onArchiv
     setIsStageSelectorOpen(false);
   };
 
-  const currentStatusTitle = columns.find(c => c.id === job.status)?.title || job.status;
+  const resolveStageTitle = (stageId?: string) => {
+    if (!stageId) return '';
+    return columns.find(c => c.id === stageId)?.title || DEFAULT_COLUMNS.find(c => c.id === stageId)?.title || stageId;
+  };
+
+  const currentStatusTitle = resolveStageTitle(job.status);
+  const isClosed = isClosedStatus(job.status, currentStatusTitle);
+  const rejectedFromTitle = resolveStageTitle(job.rejectedFromStage);
+  const activePipelineColumns = getActivePipelineColumns(columns);
+
+  const handleRejectedFromChange = (stageId: string) => {
+    const history = Array.isArray(job.stageHistory) ? [...job.stageHistory] : [];
+    if (stageId && !history.includes(stageId)) {
+      history.push(stageId);
+    }
+    onUpdateJob(job.id, {
+      rejectedFromStage: stageId,
+      stageHistory: history,
+    });
+  };
 
   return (
     <AnimatePresence>
@@ -88,10 +108,15 @@ export default function JobDetailsModal({ job, onClose, onUpdateStatus, onArchiv
             </button>
           </div>
           
-          <div className="flex gap-4">
+          <div className="flex flex-wrap gap-2.5">
             <div className="text-[10px] uppercase font-bold tracking-widest px-3 py-1.5 rounded glow-chip-primary text-primary bg-primary/5">
               {currentStatusTitle} Stage
             </div>
+            {isClosed && rejectedFromTitle && (
+              <div className="text-[10px] uppercase font-bold tracking-widest px-3 py-1.5 rounded bg-secondary/10 text-secondary border border-secondary/20">
+                After: {rejectedFromTitle}
+              </div>
+            )}
             {job.salary && (
               <div className="text-[10px] uppercase font-bold tracking-widest px-3 py-1.5 rounded bg-surface-container-highest text-on-surface-variant">
                 {job.salary}
@@ -134,12 +159,44 @@ export default function JobDetailsModal({ job, onClose, onUpdateStatus, onArchiv
         <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-8 custom-scrollbar">
           {activeTab === 'details' && (
             <>
+              {isClosed && (
+                <section className="bg-surface-container-highest/40 border border-white/10 rounded-xl p-4 space-y-2">
+                  <label className="block text-[10px] uppercase font-bold tracking-widest text-on-surface-variant">
+                    Rejected After Stage
+                  </label>
+                  <select
+                    value={job.rejectedFromStage || ''}
+                    onChange={(e) => handleRejectedFromChange(e.target.value)}
+                    className="w-full bg-surface-container-low border border-white/10 rounded-lg px-3 py-2 text-sm text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/50"
+                  >
+                    <option value="">Not specified — select stage</option>
+                    {activePipelineColumns.map(col => (
+                      <option key={col.id} value={col.id}>{col.title}</option>
+                    ))}
+                  </select>
+                </section>
+              )}
+
               <section className="px-2 md:px-0">
                 <h3 className="text-xs uppercase font-bold tracking-widest text-on-surface-variant mb-4">Description</h3>
-                <p className="text-on-surface/80 leading-relaxed text-sm">
+                <p className="text-on-surface/80 leading-relaxed text-sm whitespace-pre-wrap">
                   {job.description}
                 </p>
               </section>
+
+              {job.companyInfo?.trim() && (
+                <section>
+                  <h3 className="text-xs uppercase font-bold tracking-widest text-on-surface-variant mb-3 flex items-center gap-2">
+                    <Building2 size={14} className="text-primary" />
+                    Company Info
+                  </h3>
+                  <div className="glass-panel p-4 border border-white/5 rounded-xl">
+                    <p className="text-on-surface/80 leading-relaxed text-sm whitespace-pre-wrap">
+                      {job.companyInfo}
+                    </p>
+                  </div>
+                </section>
+              )}
 
               {(job.contactName || job.contactInfo) && (
                 <section>
@@ -190,15 +247,33 @@ export default function JobDetailsModal({ job, onClose, onUpdateStatus, onArchiv
 
               <section>
                 <h3 className="text-xs uppercase font-bold tracking-widest text-on-surface-variant mb-4">Key Requirements</h3>
-                <ul className="space-y-3">
-                  {job.requirements.map((req, i) => (
-                    <li key={i} className="flex items-start gap-3 text-sm text-on-surface/80">
-                      <CheckCircle2 size={16} className="text-primary mt-0.5 shrink-0" />
-                      {req}
-                    </li>
-                  ))}
-                </ul>
+                {job.requirements && job.requirements.length > 0 ? (
+                  <ul className="space-y-3">
+                    {job.requirements.map((req, i) => (
+                      <li key={i} className="flex items-start gap-3 text-sm text-on-surface/80">
+                        <CheckCircle2 size={16} className="text-primary mt-0.5 shrink-0" />
+                        {req}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-on-surface-variant italic">No requirements listed.</p>
+                )}
               </section>
+
+              {job.advantages && job.advantages.length > 0 && (
+                <section>
+                  <h3 className="text-xs uppercase font-bold tracking-widest text-on-surface-variant mb-4">Advantages / Nice to Have</h3>
+                  <ul className="space-y-3">
+                    {job.advantages.map((adv, i) => (
+                      <li key={i} className="flex items-start gap-3 text-sm text-on-surface/80">
+                        <Sparkles size={16} className="text-secondary mt-0.5 shrink-0" />
+                        {adv}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
 
               <section>
                 <h3 className="text-xs uppercase font-bold tracking-widest text-on-surface-variant mb-4">Interview Roadmap</h3>

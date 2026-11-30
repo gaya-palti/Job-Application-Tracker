@@ -10,7 +10,9 @@ export interface Job {
   postedAt: string;
   salary?: string;
   description: string;
+  companyInfo?: string;
   requirements: string[];
+  advantages?: string[];
   roadmap: {
     label: string;
     status: 'completed' | 'in-progress' | 'upcoming';
@@ -22,6 +24,8 @@ export interface Job {
   websiteUrl?: string;
   contactName?: string;
   contactInfo?: string;
+  rejectedFromStage?: string;
+  stageHistory?: string[];
   uid: string;
 }
 

@@ -103,10 +103,14 @@ service cloud.firestore {
     }
 
     function isValidJob(data) {
-      return hasOnlyAllowedFields(['id', 'title', 'company', 'location', 'logo', 'status', 'postedAt', 'salary', 'description', 'requirements', 'roadmap', 'tag', 'codeChallengeLinks', 'interviewNotes', 'websiteUrl', 'contactName', 'contactInfo', 'uid']) &&
+      return hasOnlyAllowedFields(['id', 'title', 'company', 'location', 'logo', 'status', 'postedAt', 'salary', 'description', 'companyInfo', 'requirements', 'advantages', 'roadmap', 'tag', 'codeChallengeLinks', 'interviewNotes', 'websiteUrl', 'contactName', 'contactInfo', 'rejectedFromStage', 'stageHistory', 'uid']) &&
              data.title is string && data.title.size() > 0 && data.title.size() < 200 &&
              data.company is string && data.company.size() > 0 && data.company.size() < 200 &&
              data.status is string && data.status.size() > 0 &&
+             (!('companyInfo' in data) || (data.companyInfo is string && data.companyInfo.size() <= 10000)) &&
+             (!('advantages' in data) || isValidList(data.advantages, 100)) &&
+             (!('rejectedFromStage' in data) || (data.rejectedFromStage is string && data.rejectedFromStage.size() <= 200)) &&
+             (!('stageHistory' in data) || isValidList(data.stageHistory, 50)) &&
              data.uid == request.auth.uid;
     }
 

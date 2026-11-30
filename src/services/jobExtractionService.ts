@@ -4,6 +4,8 @@ export interface ExtractedJobData {
   location: string;
   salary?: string;
   requirements: string[];
+  advantages?: string[];
+  companyInfo?: string;
   description: string;
 }
 

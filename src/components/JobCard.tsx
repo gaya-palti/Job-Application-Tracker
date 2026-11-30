@@ -5,10 +5,11 @@ import { Job } from '../types';
 interface JobCardProps {
   job: Job;
   onClick: (job: Job) => void;
+  rejectedFromLabel?: string;
   key?: string;
 }
 
-export default function JobCard({ job, onClick }: JobCardProps) {
+export default function JobCard({ job, onClick, rejectedFromLabel }: JobCardProps) {
   const getStatusIcon = () => {
     switch (job.status) {
       case 'Referral Requested': return Handshake;
@@ -75,11 +76,16 @@ export default function JobCard({ job, onClick }: JobCardProps) {
       </div>
       
       <h4 className="text-on-surface font-semibold mb-1 leading-tight">{job.title}</h4>
-      <p className={`text-on-surface-variant text-sm ${job.contactName ? 'mb-2' : 'mb-4'}`}>{job.company}</p>
+      <p className={`text-on-surface-variant text-sm ${job.contactName || rejectedFromLabel ? 'mb-2' : 'mb-4'}`}>{job.company}</p>
       {job.contactName && (
-        <p className="flex items-center gap-1.5 text-xs text-on-surface-variant mb-4 truncate">
+        <p className={`flex items-center gap-1.5 text-xs text-on-surface-variant ${rejectedFromLabel ? 'mb-2' : 'mb-4'} truncate`}>
           <User size={12} className="shrink-0" />
           <span className="truncate">via {job.contactName}</span>
+        </p>
+      )}
+      {rejectedFromLabel && (
+        <p className="text-[11px] text-on-surface-variant/90 bg-surface-container-highest/70 border border-white/5 rounded-md px-2 py-1 mb-4 truncate">
+          Rejected after: <span className="text-on-surface font-medium">{rejectedFromLabel}</span>
         </p>
       )}
       

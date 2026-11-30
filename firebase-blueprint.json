@@ -10,11 +10,13 @@
         "company": { "type": "string" },
         "location": { "type": "string" },
         "logo": { "type": "string" },
-        "status": { "type": "string", "enum": ["Bookmarked", "Applied", "Technical Assessment", "Onsite", "Offers", "Archived"] },
+        "status": { "type": "string" },
         "postedAt": { "type": "string" },
         "salary": { "type": "string" },
         "description": { "type": "string" },
+        "companyInfo": { "type": "string", "maxLength": 10000 },
         "requirements": { "type": "array", "items": { "type": "string" } },
+        "advantages": { "type": "array", "items": { "type": "string" } },
         "roadmap": {
           "type": "array",
           "items": {
@@ -32,6 +34,8 @@
         "websiteUrl": { "type": "string" },
         "contactName": { "type": "string" },
         "contactInfo": { "type": "string" },
+        "rejectedFromStage": { "type": "string", "maxLength": 200 },
+        "stageHistory": { "type": "array", "items": { "type": "string" } },
         "uid": { "type": "string" }
       },
       "required": ["title", "company", "status", "uid"]

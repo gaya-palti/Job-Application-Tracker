@@ -18,15 +18,25 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json());
 
-// Server-side initialization of GoogleGenAI
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
+// Server-side initialization of GoogleGenAI (lazy so startup never logs warnings if key is absent)
+let aiClient: GoogleGenAI | null = null;
+function getAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured on the server. Please attach an API key in Settings > Secrets.');
+  }
+  if (!aiClient) {
+    aiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return aiClient;
+}
 
 const responseSchema = {
   type: Type.OBJECT,
@@ -38,21 +48,32 @@ const responseSchema = {
     requirements: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: '3-6 key requirements, each a short phrase',
+      description: 'Key must-have requirements, each a short phrase',
+    },
+    advantages: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'Nice-to-have skills or advantages if stated, otherwise an empty array',
+    },
+    companyInfo: {
+      type: Type.STRING,
+      description: 'Brief 1-3 sentence overview of the company if described in the posting, otherwise empty string',
     },
     description: { type: Type.STRING, description: 'A concise 2-4 sentence summary of the role' },
   },
-  required: ['company', 'title', 'location', 'requirements', 'description'],
+  required: ['company', 'title', 'location', 'requirements', 'advantages', 'companyInfo', 'description'],
 };
 
 const INSTRUCTIONS = `Extract the job posting details.
 Return the company name, job title, location (city/country and whether remote/hybrid),
 salary range only if explicitly stated (otherwise an empty string),
-3-6 key requirements as short phrases, and a concise 2-4 sentence summary of the role.
+key must-have requirements as short phrases, nice-to-have advantages as short phrases (or empty array if none),
+a brief overview of the company if mentioned in the posting (otherwise empty string),
+and a concise 2-4 sentence summary of the role.
 Keep the language of the original posting. Do not invent details that are not in the posting.`;
 
 const JSON_SHAPE = `Respond with only a JSON object with exactly these keys:
-{"company": string, "title": string, "location": string, "salary": string, "requirements": string[], "description": string}`;
+{"company": string, "title": string, "location": string, "salary": string, "requirements": string[], "advantages": string[], "companyInfo": string, "description": string}`;
 
 const CANDIDATE_MODELS = [
   'gemini-3.1-flash-lite',
@@ -64,10 +85,7 @@ async function generateContentWithFallback(params: {
   contents: string;
   config?: any;
 }) {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not configured on the server. Please attach an API key in Settings > Secrets.');
-  }
-
+  const ai = getAiClient();
   let lastError: any = null;
 
   for (const model of CANDIDATE_MODELS) {
@@ -134,6 +152,8 @@ app.post('/api/extract-job', async (req, res) => {
         location: data.location || '',
         salary: data.salary || '',
         requirements: Array.isArray(data.requirements) ? data.requirements : [],
+        advantages: Array.isArray(data.advantages) ? data.advantages : [],
+        companyInfo: data.companyInfo || '',
         description: data.description || '',
       });
     } else {
@@ -166,6 +186,8 @@ app.post('/api/extract-job', async (req, res) => {
         location: data.location || '',
         salary: data.salary || '',
         requirements: Array.isArray(data.requirements) ? data.requirements : [],
+        advantages: Array.isArray(data.advantages) ? data.advantages : [],
+        companyInfo: data.companyInfo || '',
         description: data.description || '',
       });
     }

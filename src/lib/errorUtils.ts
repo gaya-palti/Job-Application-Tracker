@@ -5,7 +5,7 @@ export function formatFirebaseError(error: any): string {
   if (!error) return 'An unknown error occurred.';
   
   const errorCode = error.code || '';
-  const errorMessage = error.message || '';
+  const errorMessage = error.message || error.error || (typeof error === 'string' ? error : '');
 
   switch (errorCode) {
     // Auth Errors
@@ -34,7 +34,7 @@ export function formatFirebaseError(error: any): string {
     
     // Firestore Errors
     case 'permission-denied':
-      return 'You do not have permission to perform this action.';
+      return 'Security Error: Firestore blocked this save. Please publish the updated firestore.rules in your Firebase Console.';
     case 'unavailable':
       return 'The service is temporarily unavailable. Please try again later.';
     case 'not-found':
@@ -43,12 +43,16 @@ export function formatFirebaseError(error: any): string {
       return 'This resource already exists.';
     
     default:
+      if (typeof errorMessage === 'string' && errorMessage.includes('Missing or insufficient permissions')) {
+        return 'Security Error: Firestore blocked this save. Please publish the updated firestore.rules in your Firebase Console.';
+      }
+
       // If it's a JSON string from our handleFirestoreError
       if (typeof errorMessage === 'string' && errorMessage.startsWith('{')) {
         try {
           const parsed = JSON.parse(errorMessage);
           if (parsed.error && parsed.error.includes('Missing or insufficient permissions')) {
-            return 'Security Error: You do not have permission to access or modify this data.';
+            return 'Security Error: Firestore blocked this save. Please publish the updated firestore.rules in your Firebase Console.';
           }
           return parsed.error || 'A database error occurred.';
         } catch (e) {
@@ -57,6 +61,8 @@ export function formatFirebaseError(error: any): string {
       }
       
       // Clean up standard Firebase error messages (e.g., "Firebase: Error (auth/...)")
-      return errorMessage.replace('Firebase: ', '').replace(/Error \((.*?)\)\.?/, '$1').toUpperCase();
+      return errorMessage
+        ? errorMessage.replace('Firebase: ', '').replace(/Error \((.*?)\)\.?/, '$1')
+        : 'An unexpected error occurred.';
   }
 }

@@ -22,7 +22,7 @@ import {
   MOCK_QUICK_LINKS, 
   MOCK_USER_SETTINGS 
 } from './constants/mockData';
-import { DEFAULT_COLUMNS, hasLegacyColumns, migrateColumns, LEGACY_STATUS_MAP } from './constants/columns';
+import { DEFAULT_COLUMNS, hasLegacyColumns, migrateColumns, LEGACY_STATUS_MAP, isClosedStatus } from './constants/columns';
 import { 
   collection, 
   doc, 
@@ -66,6 +66,7 @@ export default function App() {
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isManageBoardOpen, setIsManageBoardOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
@@ -200,6 +201,35 @@ export default function App() {
 
   const selectedJob = jobs.find(j => j.id === selectedJobId) || null;
 
+  const getColumnTitle = (statusId: string) =>
+    settings.columns.find(c => c.id === statusId)?.title || '';
+
+  const buildStatusTransitionUpdates = (job: Job, targetStatus: string): Partial<Job> => {
+    const wasClosed = isClosedStatus(job.status, getColumnTitle(job.status));
+    const willBeClosed = isClosedStatus(targetStatus, getColumnTitle(targetStatus));
+    const history = Array.isArray(job.stageHistory) ? [...job.stageHistory] : [];
+
+    if (!wasClosed && job.status && !history.includes(job.status)) {
+      history.push(job.status);
+    }
+    if (!willBeClosed && targetStatus && !history.includes(targetStatus)) {
+      history.push(targetStatus);
+    }
+
+    const updates: Partial<Job> = {
+      status: targetStatus,
+      stageHistory: history,
+    };
+
+    if (!wasClosed && willBeClosed) {
+      updates.rejectedFromStage = job.status;
+    } else if (wasClosed && !willBeClosed) {
+      updates.rejectedFromStage = '';
+    }
+
+    return updates;
+  };
+
   const handleDragEnd = async (result: DropResult) => {
     if (!user) return;
     const { destination, source, draggableId } = result;
@@ -207,12 +237,17 @@ export default function App() {
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
 
     const newStatus = destination.droppableId as JobStatus;
+    const job = jobs.find(j => j.id === draggableId);
     const jobRef = doc(db, 'users', user.uid, 'jobs', draggableId);
+    const transitionUpdates = job
+      ? buildStatusTransitionUpdates(job, newStatus)
+      : { status: newStatus };
+    const closed = isClosedStatus(newStatus, getColumnTitle(newStatus));
     
     try {
       await updateDoc(jobRef, { 
-        status: newStatus,
-        tag: newStatus === 'Offers' ? 'Signed' : (newStatus === 'Archived' ? 'Archived' : 'Updated')
+        ...transitionUpdates,
+        tag: newStatus === 'Offers' ? 'Signed' : (closed ? 'Archived' : 'Updated')
       });
     } catch (e) {
       const err = handleFirestoreError(e, OperationType.UPDATE, `users/${user.uid}/jobs/${draggableId}`);
@@ -244,9 +279,10 @@ export default function App() {
     }
     
     const jobRef = doc(db, 'users', user.uid, 'jobs', jobId);
+    const transitionUpdates = buildStatusTransitionUpdates(job, targetStatus);
     try {
       await updateDoc(jobRef, { 
-        status: targetStatus, 
+        ...transitionUpdates,
         tag: targetStatus === 'Offers' ? 'Signed' : targetStatus 
       });
       const columnTitle = settings.columns.find(c => c.id === targetStatus)?.title || targetStatus;
@@ -263,8 +299,36 @@ export default function App() {
     
     if (editingJob) {
       const jobRef = doc(db, 'users', user.uid, 'jobs', editingJob.id);
+      const updates: Partial<Job> = { ...jobData };
+      const targetStatus = jobData.status || editingJob.status;
+      const willBeClosed = isClosedStatus(targetStatus, getColumnTitle(targetStatus));
+
+      if (jobData.status && jobData.status !== editingJob.status) {
+        const transitionUpdates = buildStatusTransitionUpdates(editingJob, jobData.status);
+        Object.assign(updates, transitionUpdates);
+        if (willBeClosed && jobData.rejectedFromStage) {
+          updates.rejectedFromStage = jobData.rejectedFromStage;
+        }
+      } else if (willBeClosed && jobData.rejectedFromStage !== undefined) {
+        updates.rejectedFromStage = jobData.rejectedFromStage;
+      }
+
+      if (updates.rejectedFromStage) {
+        const history = Array.isArray(updates.stageHistory)
+          ? [...updates.stageHistory]
+          : (Array.isArray(editingJob.stageHistory) ? [...editingJob.stageHistory] : []);
+        if (!history.includes(updates.rejectedFromStage)) {
+          history.push(updates.rejectedFromStage);
+        }
+        updates.stageHistory = history;
+      }
+
+      const cleanUpdates = Object.fromEntries(
+        Object.entries(updates).filter(([, value]) => value !== undefined)
+      ) as Partial<Job>;
+
       try {
-        await updateDoc(jobRef, jobData);
+        await updateDoc(jobRef, cleanUpdates);
       } catch (e) {
         const err = handleFirestoreError(e, OperationType.UPDATE, `users/${user.uid}/jobs/${editingJob.id}`);
         setGlobalError(err);
@@ -272,6 +336,13 @@ export default function App() {
     } else {
       const jobId = Math.random().toString(36).substr(2, 9);
       const jobRef = doc(db, 'users', user.uid, 'jobs', jobId);
+      const initialStatus = jobData.status || DEFAULT_COLUMNS[0].id;
+      const isClosed = isClosedStatus(initialStatus, getColumnTitle(initialStatus));
+      const rejectedFromStage = isClosed ? (jobData.rejectedFromStage || '') : '';
+      const stageHistory = !isClosed
+        ? [initialStatus]
+        : (rejectedFromStage ? [rejectedFromStage] : []);
+
       const newJob: Job = {
         id: jobId,
         title: jobData.title || '',
@@ -279,17 +350,21 @@ export default function App() {
         location: jobData.location || 'Remote',
         salary: jobData.salary || '',
         logo: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDSV2Uc_w_e0n55SC1yBA6DW5tOwF6ZfF0xiSCSiUoWq5yLSaW4WiVIU9lEpZaBUKdBrDsJXBrxlsh0Y_i6KhV-HcdUB9shGePq-tr4EgpnOAdu9NyBAXIImgzoVViB6qN7PcfKV3c6xYEY3yIkoR0yh7sIapIvl3p9_SQktugg3UgCKuqrHBEumHsFz_vclvRXGsOgT2i4STc1aNhZnqBquYN3fT7BuB1pNGNvnXjE8xEEOkhDYtC4Al0TTdV5cnEtSshqhKpVSYnI',
-        status: jobData.status || DEFAULT_COLUMNS[0].id,
+        status: initialStatus,
         postedAt: new Date().toISOString(),
-        tag: jobData.status === 'Offers' ? 'Signed' : 'New',
+        tag: initialStatus === 'Offers' ? 'Signed' : 'New',
         description: jobData.description || '',
+        companyInfo: jobData.companyInfo || '',
         requirements: jobData.requirements || [],
+        advantages: jobData.advantages || [],
         roadmap: jobData.roadmap || [{ label: 'Initial Screening', status: 'upcoming', details: 'Pending' }],
         codeChallengeLinks: jobData.codeChallengeLinks || [],
         interviewNotes: jobData.interviewNotes || '',
         websiteUrl: jobData.websiteUrl || '',
         contactName: jobData.contactName || '',
         contactInfo: jobData.contactInfo || '',
+        rejectedFromStage,
+        stageHistory,
         uid: user.uid
       };
       try {
@@ -304,9 +379,13 @@ export default function App() {
 
   const handleArchiveJob = async (jobId: string) => {
     if (!user) return;
+    const job = jobs.find(j => j.id === jobId);
     const jobRef = doc(db, 'users', user.uid, 'jobs', jobId);
+    const transitionUpdates = job
+      ? buildStatusTransitionUpdates(job, 'Archived')
+      : { status: 'Archived' };
     try {
-      await updateDoc(jobRef, { status: 'Archived', tag: 'Archived' });
+      await updateDoc(jobRef, { ...transitionUpdates, tag: 'Archived' });
       setSelectedJobId(null);
     } catch (e) {
       const err = handleFirestoreError(e, OperationType.UPDATE, `users/${user.uid}/jobs/${jobId}`);
@@ -556,7 +635,7 @@ export default function App() {
   const renderContent = () => {
     switch (activeTab) {
       case 'Analytics':
-        return <AnalyticsScreen jobs={jobs} />;
+        return <AnalyticsScreen jobs={jobs} columns={settings.columns} onUpdateJob={handleUpdateJob} />;
       case 'Documents':
         return (
           <DocumentsScreen 
@@ -591,6 +670,8 @@ export default function App() {
             onRenameColumn={handleRenameColumn}
             onDeleteColumn={handleDeleteColumn}
             onEditBoard={() => setIsManageBoardOpen(true)}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
           />
         );
     }
@@ -619,6 +700,8 @@ export default function App() {
           jobs={jobs}
           onMenuClick={() => setIsSidebarOpen(true)}
           onEditBoard={() => setIsManageBoardOpen(true)}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
         />
         <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
           {renderContent()}
