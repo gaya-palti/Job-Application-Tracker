@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import { limitUsage, requireUser } from './apiProtection.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,6 +16,19 @@ try {
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+
+// Scanners probe these paths for open Gemini proxies. The app doesn't use them, so return 404 instead of index.html.
+app.use(['/api-proxy', '/gemini-api-proxy'], (_req, res) => {
+  res.sendStatus(404);
+});
+
+// Every extraction can cost money, so only signed-in users can run it, within limits.
+// This runs before the body is parsed, so rejected requests cost as little as possible.
+app.use(
+  '/api/extract-job',
+  requireUser(process.env.VITE_FIREBASE_PROJECT_ID),
+  limitUsage({ perUserPerHour: 20, totalPerDay: 100 }),
+);
 
 app.use(express.json());
 

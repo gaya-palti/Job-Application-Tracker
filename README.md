@@ -115,6 +115,7 @@ NODE_ENV=production npm start
 │   ├── firebase.ts        # Firebase initialization (config from env vars)
 │   ├── types.ts           # Shared TypeScript types
 │   └── main.tsx           # Vite entry point
+├── apiProtection.ts       # Sign-in check and usage limits for the AI endpoint
 ├── server.ts              # Express server: Gemini job extraction + serving the app
 ├── firestore.rules        # Firestore security rules
 ├── .env.example           # Template for Firebase config and Gemini key (copy to .env.local)
@@ -140,6 +141,31 @@ The live app is deployed from Google AI Studio to Cloud Run. Because AI auto-fil
 - Provide the `VITE_FIREBASE_*` values at **build time**, since Vite inlines them into the bundle.
 - Provide `GEMINI_API_KEY` at **runtime** to the server, and run it with `NODE_ENV=production` so it serves `dist/`.
 - Add the deployed domain to Firebase's Authorized domains.
+
+### AI Auto-fill protection
+
+`/api/extract-job` calls Gemini, so it requires a signed-in Firebase user and limits usage to 20 requests per user per hour and 100 per day in total. The limits are set in `server.ts`.
+
+- The server needs `VITE_FIREBASE_PROJECT_ID` at **runtime** too, to verify sign-ins. Without it, auto-fill returns 503.
+- Counts are kept in memory and reset when the instance restarts, including when Cloud Run shuts it down while idle. They slow abuse down but are not a hard spending cap. For that, set a quota on the Gemini API key's project.
+
+### Cloud Run billing
+
+Use request-based billing (CPU throttling on). With instance-based billing, every request, including one from a scanner, is billed for about 15 minutes of idle instance time. The server does no work after sending a response, so throttling is safe. Revisit this if you add background jobs, timers, or WebSockets.
+
+```bash
+gcloud run services update job-application-tracker --region=us-west1 --project=YOUR_PROJECT_ID --cpu-throttling
+```
+
+To undo it, run the same command with `--no-cpu-throttling`.
+
+AI Studio deploys by sending the full service configuration, not just the new code, and every revision through 2026-11-30 used instance-based billing. It has not been confirmed whether a deploy keeps a manual billing change, so check after each one:
+
+```bash
+gcloud run services describe job-application-tracker --region=us-west1 --project=YOUR_PROJECT_ID --format="value(spec.template.metadata.annotations['run.googleapis.com/cpu-throttling'])"
+```
+
+`false` means instance-based billing is on: run the update command again. `true` or an empty value means request-based billing.
 
 ## License
 
