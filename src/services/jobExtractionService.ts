@@ -1,3 +1,5 @@
+import { auth } from '../firebase';
+
 export interface ExtractedJobData {
   company: string;
   title: string;
@@ -9,11 +11,17 @@ export interface ExtractedJobData {
   description: string;
 }
 
+async function authHeader(): Promise<Record<string, string>> {
+  const token = await auth.currentUser?.getIdToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export async function extractJobFromUrl(url: string): Promise<ExtractedJobData> {
   const response = await fetch('/api/extract-job', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...(await authHeader()),
     },
     body: JSON.stringify({ mode: 'url', input: url }),
   });
@@ -31,6 +39,7 @@ export async function extractJobFromText(text: string): Promise<ExtractedJobData
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...(await authHeader()),
     },
     body: JSON.stringify({ mode: 'text', input: text }),
   });
