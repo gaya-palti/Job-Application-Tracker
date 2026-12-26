@@ -4,7 +4,7 @@ A modern job application tracker that helps you organize your job search with a 
 
 Built with React 19, TypeScript, Vite, Tailwind CSS, Express, Firebase, and Google Gemini.
 
-**Live app:** [job-application-tracker-6293.ai.studio](https://job-application-tracker-6293.ai.studio/)
+**Live app:** [job-application-tracker-gaya.ai.studio](https://job-application-tracker-gaya.ai.studio/)
 
 ## Screenshots
 
@@ -159,7 +159,7 @@ gcloud run services update job-application-tracker --region=us-west1 --project=Y
 
 To undo it, run the same command with `--no-cpu-throttling`.
 
-AI Studio deploys by sending the full service configuration, not just the new code, and every revision through 2026-11-30 used instance-based billing. It has not been confirmed whether a deploy keeps a manual billing change, so check after each one:
+The AI Studio deploy on 2026-12-23 kept this setting and the 512Mi memory limit. AI Studio sends the full service configuration, not just the new code, so check again if costs rise:
 
 ```bash
 gcloud run services describe job-application-tracker --region=us-west1 --project=YOUR_PROJECT_ID --format="value(spec.template.metadata.annotations['run.googleapis.com/cpu-throttling'])"
